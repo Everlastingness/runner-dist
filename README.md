@@ -10,7 +10,7 @@ Twitch 注册机公开代码仓库。工作流会从本仓库检出代码，在 
 
 ## 只复制工作流
 
-把 `.github/workflows/register.yml` 复制到你自己的仓库 `.github/workflows/` 下即可。工作流会自己检出 `xbox-cn/twreg-public`，不需要把代码复制过去，也不需要 `PRIVATE_REPO_ACCESS_KEY`。
+把 `.github/workflows/register.yml` 复制到你自己的仓库 `.github/workflows/` 下即可。工作流会自己检出 `xbox-cn/twreg-public`，不需要把代码复制过去，也不需要任何 PAT 或 Secret。
 
 ## Secret
 
