@@ -146,7 +146,7 @@ class Settings:
             egress_list=egress,
             max_concurrent_ctx=max(1, _int(e, "MAX_CONCURRENT_CTX", 3)),
             max_fails=max(1, _int(e, "MAX_FAILS", 30)),
-            job_timeout=max(60, _int(e, "JOB_TIMEOUT", 3000)),
+            job_timeout=max(1, _int(e, "JOB_TIMEOUT", 3000)),
             egress_rotate_after=max(0, _int(e, "EGRESS_ROTATE_AFTER", 0)),
             rest_every=max(0, _int(e, "REST_EVERY", 0)),
             rest_sec=max(0, _int(e, "REST_SEC", 600)),
