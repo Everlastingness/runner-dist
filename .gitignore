@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.env
+accounts/
+logs/
+cache/
+vpngate-data/
+xehn-cache/
+ur-build/
+ur-socks.exe
+ur_accounts.jsonl
+ur-socks-*.log
+*.pid

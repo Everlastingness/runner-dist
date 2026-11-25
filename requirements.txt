@@ -1,0 +1,5 @@
+ruyijs==0.4.1
+loguru==0.8.0
+requests[socks]==2.34.2
+cloakbrowser==0.4.10
+playwright>=1.50.0
