@@ -94,9 +94,17 @@ def _rotate_egress(settings: Settings, session: RuyiSession, warp,
     return False, current, proxy_index, warp_rotations
 
 
+def _sleep(seconds: float, stop_event: Optional[threading.Event] = None) -> bool:
+    """Sleep unless the job-level watchdog fires. False means interrupted."""
+    if stop_event is None:
+        time.sleep(seconds)
+        return True
+    return not stop_event.wait(seconds)
+
+
 def worker(settings: Settings, wid: int, store: AccountStore,
            semaphore: threading.Semaphore, uploader: Optional[AccountUploader],
-           warp=None, egress=None) -> dict:
+           warp=None, egress=None, job_stop: Optional[threading.Event] = None) -> dict:
     egress_pool = settings.egress_list or ((settings.proxy,) if settings.proxy else ())
     proxy_index = wid % len(egress_pool) if egress_pool else 0
     proxy = egress.proxy_for(wid) if egress is not None else proxy_for_worker(settings, wid)
@@ -117,6 +125,9 @@ def worker(settings: Settings, wid: int, store: AccountStore,
     started_at = time.time()
     try:
         while success < target:
+            if job_stop is not None and job_stop.is_set():
+                logger.error(f"[R{wid}] job 超时熔断，停止本线程")
+                break
             if egress is not None and egress.should_stop():
                 logger.error(f"[R{wid}] 出口熔断，停止本线程")
                 break
@@ -237,7 +248,7 @@ def worker(settings: Settings, wid: int, store: AccountStore,
                         and success < target):
                     logger.warning(f"[R{wid}] 已注册 {success} 个，分段休息 "
                                    f"{settings.rest_sec}s（等 2014 配额窗口）")
-                    time.sleep(settings.rest_sec)
+                    _sleep(settings.rest_sec, job_stop)
                 consecutive_bad = 0
                 browser_rebuilds = 0
                 zero_account_sessions = 0
@@ -343,7 +354,7 @@ def worker(settings: Settings, wid: int, store: AccountStore,
                 if zero_account_sessions >= 2:
                     logger.error(f"[R{wid}] 连续 2 个 0 账号会话 → 冷却 120s"
                                  f"（出口 IP 配额可能耗尽）")
-                    time.sleep(120)
+                    _sleep(120, job_stop)
                     zero_account_sessions = 0
                 time.sleep(random.uniform(0.5, 1.5))
             else:
@@ -367,12 +378,23 @@ def worker(settings: Settings, wid: int, store: AccountStore,
 
 class Runner:
     def __init__(self, settings: Settings, warp=None, store: Optional[AccountStore] = None,
-                 egress=None):
+                 egress=None, deadline: Optional[float] = None):
         self.settings = settings
         self.warp = warp
         self.egress = egress
         self.store = store or AccountStore(settings.accounts_dir)
         self.semaphore = threading.Semaphore(settings.max_concurrent_ctx)
+        self.deadline = deadline
+        self.job_stop = threading.Event()
+        self._timer: Optional[threading.Timer] = None
+
+    def _fire_timeout(self) -> None:
+        if self.job_stop.is_set():
+            return
+        logger.error(f"job 运行超过 {self.settings.job_timeout}s → 强制熔断，停止所有线程")
+        self.job_stop.set()
+        if self.egress is not None:
+            self.egress.stop_event.set()
 
     def prepare_egress(self) -> bool:
         if self.egress is None and self.settings.egress_manager and sys.platform == "win32":
@@ -397,6 +419,8 @@ class Runner:
 
     def run(self) -> dict:
         s = self.settings
+        started_wall = time.time()
+        deadline = self.deadline or (started_wall + s.job_timeout)
         if not self.prepare_egress():
             logger.error("没有可用出口，批次终止")
             return {"success": 0, "failed": 0, "sessions": 0, "elapsed": 0,
@@ -421,15 +445,28 @@ class Runner:
             uploader.heartbeat()
 
         started_at = time.time()
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            logger.error(f"job 已超过 {s.job_timeout}s → 不启动线程")
+            return {"success": 0, "failed": 0, "sessions": 0,
+                    "elapsed": 0, "file": str(self.store.path), "timed_out": True}
+        self._timer = threading.Timer(remaining, self._fire_timeout)
+        self._timer.daemon = True
+        self._timer.start()
         results: dict = {}
-        with ThreadPoolExecutor(max_workers=s.workers) as pool:
-            futures = [pool.submit(worker, s, i, self.store, self.semaphore,
-                                   uploader, self.warp, self.egress)
-                       for i in range(s.workers)]
-            for future in futures:
-                future.result()
-            for wid, future in enumerate(futures):
-                results[wid] = future.result()
+        try:
+            with ThreadPoolExecutor(max_workers=s.workers) as pool:
+                futures = [pool.submit(worker, s, i, self.store, self.semaphore,
+                                       uploader, self.warp, self.egress,
+                                       self.job_stop)
+                           for i in range(s.workers)]
+                for future in futures:
+                    future.result()
+                for wid, future in enumerate(futures):
+                    results[wid] = future.result()
+        finally:
+            if self._timer is not None:
+                self._timer.cancel()
 
         elapsed = time.time() - started_at
         ok = sum(v["success"] for v in results.values())
@@ -450,4 +487,5 @@ class Runner:
         if uploader:
             uploader.heartbeat()
         return {"success": ok, "failed": bad, "sessions": sessions,
-                "elapsed": elapsed, "file": str(self.store.path)}
+                "elapsed": elapsed, "file": str(self.store.path),
+                "timed_out": self.job_stop.is_set()}

@@ -157,13 +157,14 @@ def main() -> int:
                 f"{settings.accounts_per_worker} 总计={progress['accounts_total']} "
                 f"上传={'开' if settings.enable_upload else '关'}")
     t_all = time.time()
+    deadline = t_all + settings.job_timeout
 
     for round_index in range(1, rounds + 1):
         logger.info("=" * 58)
         logger.info(f"批次 {round_index}/{rounds} 开始")
         stamp = f"{time.strftime('%Y%m%d_%H%M%S')}_r{round_index}"
         store = AccountStore(settings.accounts_dir, stamp=stamp)
-        result = Runner(settings, warp=warp, store=store).run()
+        result = Runner(settings, warp=warp, store=store, deadline=deadline).run()
 
         progress["round"] = round_index
         progress["success"] += result["success"]
@@ -176,6 +177,11 @@ def main() -> int:
             "file": result["file"],
         })
         progress["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        if result.get("timed_out"):
+            progress["status"] = "timeout"
+            write_progress(progress_path, progress)
+            logger.error(f"job 超过 {settings.job_timeout}s 未完成 → 熔断，批次终止")
+            return 1
         write_progress(progress_path, progress)
         logger.info(f"批次 {round_index}/{rounds} 结束: 成功={result['success']} "
                     f"失败={result['failed']} 用时={result['elapsed']:.1f}s")
