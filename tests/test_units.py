@@ -57,6 +57,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(s.accounts_per_worker, 15)
         self.assertEqual(s.proxy, DEFAULT_PROXY)
         self.assertEqual(s.mail_domain, "*.olsbvgq.shop")
+        self.assertTrue(s.mail_short)
         self.assertEqual(s.mail_api_key, "tms_hAPEe5a5rlgTsMS_OA-PW4xHwcNoA2hP2BOJ_mlIGIg")
         self.assertEqual(s.mail_code_wait, 45)
         self.assertEqual(s.mail_resend_max, 3)
@@ -187,6 +188,37 @@ class MailClientTest(unittest.TestCase):
         client = MailClient("https://mail.niceidc.cn", "*.minecraft.tw.cn", "")
         client.create_address("tw", "*.minecraft.tw.cn")
         self.assertTrue(post.call_args[0][0].endswith("/api/v1/addresses"))
+
+    @patch.object(requests.Session, "post")
+    def test_short_create_uses_empty_body(self, post):
+        response = Mock(status_code=200)
+        response.json.return_value = {
+            "email": "twabc@abcd12.home64.de",
+            "token": "short-token",
+            "domain": "abcd12.home64.de",
+        }
+        post.return_value = response
+        client = MailClient("https://mail.minecraft.fashion", "*.olsbvgq.shop",
+                            "tms_test", short_api=True)
+        email, token = client.create_address("tw")
+        self.assertEqual(email, "twabc@abcd12.home64.de")
+        self.assertEqual(token, "short-token")
+        args, kwargs = post.call_args
+        self.assertTrue(args[0].endswith("/api/v1/short/addresses"))
+        self.assertEqual(kwargs["json"], {})
+        self.assertEqual(kwargs["headers"]["X-API-Key"], "tms_test")
+
+    @patch.object(MailClient, "_get")
+    def test_short_wait_code_fetches_detail(self, get):
+        def fake_get(url, **kwargs):
+            if "/emails/em1" in url:
+                return {"subject": "Twitch", "body_plain": "code 654321"}
+            return {"emails": [{"id": "em1", "subject": "Twitch",
+                                "received_at": "2026-11-26T15:00:00.000Z"}]}
+        get.side_effect = fake_get
+        client = MailClient("https://mail.minecraft.fashion", "*.olsbvgq.shop",
+                            "tms_test", poll_interval=0.01, short_api=True)
+        self.assertEqual(client.wait_code("short-token", 2), "654321")
 
     @patch.object(MailClient, "_get")
     def test_wait_code_prefers_latest_received(self, get):

@@ -87,6 +87,7 @@ class Settings:
     mail_api_url: str = "https://mail.minecraft.fashion"
     mail_domain: str = "*.olsbvgq.shop"
     mail_api_key: str = DEFAULT_MAIL_API_KEY
+    mail_short: bool = True
     mail_code_wait: int = 45
     mail_resend_max: int = 3
     mail_poll_interval: float = 1.0
@@ -153,6 +154,7 @@ class Settings:
             mail_api_url=_raw(e, "MAIL_API_URL", "https://mail.minecraft.fashion"),
             mail_domain=_raw(e, "MAIL_DOMAINS", "*.olsbvgq.shop"),
             mail_api_key=_raw(e, "MAIL_API_KEY", DEFAULT_MAIL_API_KEY),
+            mail_short=_bool(e, "MAIL_SHORT", True),
             mail_code_wait=max(5, _int(e, "MAIL_CODE_WAIT", 45)),
             mail_resend_max=max(0, _int(e, "MAIL_RESEND_MAX", 3)),
             mail_poll_interval=max(0.2, _float(e, "MAIL_POLL_INTERVAL", 1.0)),

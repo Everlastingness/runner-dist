@@ -37,13 +37,16 @@ class MailClient:
     def __init__(self, api_url: str, default_domain: str = "*.olsbvgq.shop",
                  api_key: str = "", poll_interval: float = 1.0, timeout: int = 15,
                  cookies: Optional[dict] = None,
-                 mailbox_factory: Optional[Callable[[], tuple[str, dict]]] = None):
+                 mailbox_factory: Optional[Callable[[], tuple[str, dict]]] = None,
+                 short_api: bool = True):
         self.api_url = api_url.rstrip("/")
         self.default_domain = default_domain
         self.api_key = (api_key or "").strip()
         self.poll_interval = poll_interval
         self.timeout = timeout
         self._mailbox_factory = mailbox_factory
+        self._short_api = short_api
+        self._short_seen: set[str] = set()
         self._cached_address: Optional[tuple[str, str]] = None
         self._session = requests.Session()
         self._session.verify = False
@@ -59,6 +62,10 @@ class MailClient:
     def reset_address(self) -> None:
         """Drop the cached outlook mailbox before the next account attempt."""
         self._cached_address = None
+        self._short_seen.clear()
+
+    def _short(self) -> bool:
+        return self._short_api and "mail.minecraft.fashion" in self.api_url.lower()
 
     def _post(self, url: str, payload: dict, headers: Optional[dict] = None) -> Optional[dict]:
         try:
@@ -96,8 +103,52 @@ class MailClient:
         # a wildcard is treated as the base domain with a unique local part.
         return raw[2:] if raw.startswith("*.") else raw
 
+    def _create_short(self) -> tuple[str, str]:
+        """Create a short-domain mailbox (12h TTL, empty JSON body)."""
+        url = f"{self.api_url}/api/v1/short/addresses"
+        headers = {"X-API-Key": self.api_key} if self.api_key else None
+        last = "unknown"
+        for attempt in range(1, 4):
+            try:
+                resp = self._session.post(url, json={}, headers=headers,
+                                          timeout=self.timeout)
+            except Exception as exc:
+                last = f"{type(exc).__name__}: {exc}"
+                time.sleep(3)
+                continue
+            if resp.status_code == 200:
+                data = resp.json() or {}
+                email, token = data.get("email"), data.get("token")
+                if email and token:
+                    logger.debug(f"短期临时邮箱: {email} 到期={data.get('expires_at')}")
+                    return str(email), str(token)
+                last = f"response missing email/token: {data}"
+                break
+            wait = 0
+            if resp.status_code == 429:
+                try:
+                    wait = int(float(resp.headers.get("Retry-After") or 0))
+                except (TypeError, ValueError):
+                    wait = 0
+                if wait <= 0:
+                    try:
+                        wait = int((resp.json() or {}).get("detail", {}).get("retry_after") or 0)
+                    except (TypeError, ValueError, AttributeError):
+                        wait = 0
+                wait = max(5, min(65, wait or 30))
+            elif resp.status_code == 503:
+                wait = 5
+            last = f"HTTP {resp.status_code}: {resp.text[:160]}"
+            logger.warning(f"短期邮箱建箱失败: {last}，{wait}s 后重试 ({attempt}/3)")
+            if resp.status_code not in (429, 503):
+                break
+            time.sleep(wait)
+        raise RuntimeError(f"创建临时邮箱失败: {last}")
+
     def create_address(self, prefix: str = "tw", domain: Optional[str] = None) -> tuple[str, str]:
         username = f"{prefix}{secrets.token_hex(5)}"
+        if self._short():
+            return self._create_short()
         if self._outlook():
             if self._mailbox_factory is not None:
                 if self._cached_address is not None:
@@ -179,6 +230,10 @@ class MailClient:
         return data["email"], data["token"]
 
     def _emails(self, token: str) -> list[dict]:
+        if self._short():
+            data = self._get(f"{self.api_url}/api/v1/short/{token}/emails"
+                             f"?page=1&per_page=50", timeout=10)
+            return list((data or {}).get("emails", []))
         if self._outlook():
             data = self._get(f"{self.api_url}/api/messages?limit=50",
                              timeout=10,
@@ -209,6 +264,17 @@ class MailClient:
                 body = (mail.get("body") or mail.get("text") or
                         mail.get("content") or mail.get("html") or
                         mail.get("preview") or mail.get("code") or "")
+                if self._short():
+                    mail_id = str(mail.get("id") or "")
+                    if mail_id and mail_id not in self._short_seen:
+                        detail = self._get(
+                            f"{self.api_url}/api/v1/short/{token}/emails/{mail_id}",
+                            timeout=10)
+                        if detail:
+                            self._short_seen.add(mail_id)
+                            subject = detail.get("subject") or subject
+                            body = (detail.get("body_plain") or
+                                    detail.get("body_html") or body)
                 for text in (subject, body):
                     match = _CODE_RE.search(str(text or ""))
                     if match:

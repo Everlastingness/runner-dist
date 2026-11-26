@@ -115,7 +115,7 @@ def worker(settings: Settings, wid: int, store: AccountStore,
     session = _new_session(settings, proxy, country, label)
     mail = MailClient(settings.mail_api_url, settings.mail_domain,
                       settings.mail_api_key, settings.mail_poll_interval,
-                      cookies=mail_cookies)
+                      cookies=mail_cookies, short_api=settings.mail_short)
     if "outlook.tw" in settings.mail_api_url.lower():
         from .outlook_bootstrap import create_outlook_mailbox
 
