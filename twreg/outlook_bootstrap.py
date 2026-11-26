@@ -52,9 +52,9 @@ def _click_turnstile(page) -> bool:
     return clicked
 
 
-def bootstrap_outlook_cookies(timeout: int = 75,
-                              proxy: Optional[str] = None) -> dict:
-    """Open outlook.tw, create one mailbox, clear Turnstile, return cookies."""
+def create_outlook_mailbox(timeout: int = 75,
+                           proxy: Optional[str] = None) -> tuple[str, dict]:
+    """Open outlook.tw, create one mailbox, clear Turnstile, return (address, cookies)."""
     from playwright.sync_api import sync_playwright
 
     from .chromium import resolve_chrome_executable
@@ -62,7 +62,7 @@ def bootstrap_outlook_cookies(timeout: int = 75,
     exe = resolve_chrome_executable()
     if not exe:
         logger.warning("outlook.tw 启动失败：未找到 Chromium")
-        return {}
+        return "", {}
     args = ["--no-sandbox", "--disable-dev-shm-usage"]
     if not proxy:
         args.append("--no-proxy-server")
@@ -87,7 +87,7 @@ def bootstrap_outlook_cookies(timeout: int = 75,
                     cookies = {c["name"]: c["value"]
                                for c in context.cookies("https://outlook.tw")}
                     logger.info(f"outlook.tw 邮箱就绪: {address}（cookies {len(cookies)}）")
-                    return cookies
+                    return address, cookies
                 try:
                     limited = page.eval_on_selector(
                         "body", "e=>e.innerText.includes('操作太频繁')")
@@ -95,7 +95,7 @@ def bootstrap_outlook_cookies(timeout: int = 75,
                     limited = False
                 if limited:
                     logger.warning("outlook.tw 当前 IP 建箱限流（操作太频繁），跳过 bootstrap")
-                    return {}
+                    return "", {}
                 if not hidden and time.time() - last_click > 3:
                     last_click = time.time()
                     if _click_turnstile(page):
@@ -108,4 +108,11 @@ def bootstrap_outlook_cookies(timeout: int = 75,
                 browser.close()
             except Exception:
                 pass
-    return {}
+    return "", {}
+
+
+def bootstrap_outlook_cookies(timeout: int = 75,
+                              proxy: Optional[str] = None) -> dict:
+    """Backward-compatible wrapper: return only the cookies."""
+    _, cookies = create_outlook_mailbox(timeout, proxy)
+    return cookies

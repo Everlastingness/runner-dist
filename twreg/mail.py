@@ -7,7 +7,7 @@ import re
 import secrets
 import threading
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 import requests
 from loguru import logger
@@ -36,19 +36,24 @@ def resolve_domain(domain: str) -> str:
 class MailClient:
     def __init__(self, api_url: str, default_domain: str = "outlook.tw",
                  api_key: str = "", poll_interval: float = 1.0, timeout: int = 15,
-                 cookies: Optional[dict] = None):
+                 cookies: Optional[dict] = None,
+                 mailbox_factory: Optional[Callable[[], tuple[str, dict]]] = None):
         self.api_url = api_url.rstrip("/")
         self.default_domain = default_domain
         self.api_key = (api_key or "").strip()
         self.poll_interval = poll_interval
         self.timeout = timeout
+        self._mailbox_factory = mailbox_factory
         self._session = requests.Session()
         self._session.verify = False
         if cookies:
-            from urllib.parse import urlparse
-            host = urlparse(self.api_url).hostname or ""
-            for name, value in cookies.items():
-                self._session.cookies.set(name, value, domain=host, path="/")
+            self._apply_cookies(cookies)
+
+    def _apply_cookies(self, cookies: dict) -> None:
+        from urllib.parse import urlparse
+        host = urlparse(self.api_url).hostname or ""
+        for name, value in cookies.items():
+            self._session.cookies.set(name, value, domain=host, path="/")
 
     def _post(self, url: str, payload: dict, headers: Optional[dict] = None) -> Optional[dict]:
         try:
@@ -89,6 +94,13 @@ class MailClient:
     def create_address(self, prefix: str = "tw", domain: Optional[str] = None) -> tuple[str, str]:
         username = f"{prefix}{secrets.token_hex(5)}"
         if self._outlook():
+            if self._mailbox_factory is not None:
+                address, cookies = self._mailbox_factory()
+                if not address:
+                    raise RuntimeError("创建临时邮箱失败: outlook 浏览器建箱返回空")
+                self._apply_cookies(cookies or {})
+                logger.debug(f"临时邮箱: {address}")
+                return address, address
             global _OUTLOOK_BLOCK_UNTIL
             last_error = "unknown"
             for attempt in range(1, _OUTLOOK_RETRIES + 1):

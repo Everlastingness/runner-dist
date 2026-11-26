@@ -116,6 +116,30 @@ def worker(settings: Settings, wid: int, store: AccountStore,
     mail = MailClient(settings.mail_api_url, settings.mail_domain,
                       settings.mail_api_key, settings.mail_poll_interval,
                       cookies=mail_cookies)
+    if "outlook.tw" in settings.mail_api_url.lower():
+        from .outlook_bootstrap import create_outlook_mailbox
+
+        def mailbox_factory() -> tuple[str, dict]:
+            # Create through this worker's exit so a rate-limited direct IP
+            # doesn't stall the batch; reading works from any IP afterwards.
+            # A dedicated thread keeps Playwright away from the registration
+            # session's sync driver (nested sync_playwright is rejected).
+            box: dict = {}
+
+            def _run() -> None:
+                try:
+                    box["value"] = create_outlook_mailbox(proxy=proxy)
+                except Exception as exc:
+                    box["error"] = f"{type(exc).__name__}: {exc}"
+
+            thread = threading.Thread(target=_run, daemon=True)
+            thread.start()
+            thread.join()
+            if box.get("error"):
+                raise RuntimeError(str(box["error"]))
+            return box.get("value") or ("", {})
+
+        mail._mailbox_factory = mailbox_factory
     target = settings.accounts_per_worker
     success = failed = rotations = 0
     consecutive_bad = 0
@@ -447,16 +471,6 @@ class Runner:
             uploader.heartbeat()
 
         mail_cookies: dict = {}
-        if "outlook.tw" in s.mail_api_url.lower():
-            from .outlook_bootstrap import bootstrap_outlook_cookies
-            # The HTTP API and the bootstrap browser must share the same exit
-            # IP, so both go direct (VPNGate's system tunnel still applies).
-            mail_cookies = bootstrap_outlook_cookies(proxy=None)
-            if not mail_cookies:
-                logger.error("outlook.tw 建箱失败或被限流，本轮无法继续")
-                return {"success": 0, "failed": 0, "sessions": 0,
-                        "elapsed": 0, "file": str(self.store.path),
-                        "timed_out": False, "error": "outlook_bootstrap_failed"}
 
         started_at = time.time()
         remaining = deadline - time.time()
