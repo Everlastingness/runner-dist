@@ -104,7 +104,8 @@ def _sleep(seconds: float, stop_event: Optional[threading.Event] = None) -> bool
 
 def worker(settings: Settings, wid: int, store: AccountStore,
            semaphore: threading.Semaphore, uploader: Optional[AccountUploader],
-           warp=None, egress=None, job_stop: Optional[threading.Event] = None) -> dict:
+           warp=None, egress=None, job_stop: Optional[threading.Event] = None,
+           mail_cookies: Optional[dict] = None) -> dict:
     egress_pool = settings.egress_list or ((settings.proxy,) if settings.proxy else ())
     proxy_index = wid % len(egress_pool) if egress_pool else 0
     proxy = egress.proxy_for(wid) if egress is not None else proxy_for_worker(settings, wid)
@@ -113,7 +114,8 @@ def worker(settings: Settings, wid: int, store: AccountStore,
     logger.info(f"[R{wid}] 绑定出口: {label}")
     session = _new_session(settings, proxy, country, label)
     mail = MailClient(settings.mail_api_url, settings.mail_domain,
-                      settings.mail_api_key, settings.mail_poll_interval)
+                      settings.mail_api_key, settings.mail_poll_interval,
+                      cookies=mail_cookies)
     target = settings.accounts_per_worker
     success = failed = rotations = 0
     consecutive_bad = 0
@@ -444,6 +446,15 @@ class Runner:
             logger.info(f"上传: {uploader.base_url} worker={uploader.worker_name}")
             uploader.heartbeat()
 
+        mail_cookies: dict = {}
+        if "outlook.tw" in s.mail_api_url.lower():
+            from .outlook_bootstrap import bootstrap_outlook_cookies
+            # The HTTP API and the bootstrap browser must share the same exit
+            # IP, so both go direct (VPNGate's system tunnel still applies).
+            mail_cookies = bootstrap_outlook_cookies(proxy=None)
+            if not mail_cookies:
+                logger.warning("outlook.tw 未拿到 Turnstile cookies，建箱可能失败")
+
         started_at = time.time()
         remaining = deadline - time.time()
         if remaining <= 0:
@@ -458,7 +469,7 @@ class Runner:
             with ThreadPoolExecutor(max_workers=s.workers) as pool:
                 futures = [pool.submit(worker, s, i, self.store, self.semaphore,
                                        uploader, self.warp, self.egress,
-                                       self.job_stop)
+                                       self.job_stop, mail_cookies)
                            for i in range(s.workers)]
                 for future in futures:
                     future.result()
