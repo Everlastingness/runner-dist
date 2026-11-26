@@ -8,6 +8,7 @@
 #
 # 默认 256 个 job × 3 线程 × 15 账号；测试时手动把 job_count 设为 1。
 # 总账号 = job_count × workers × accounts。
+# 邮箱默认 outlook.tw：单 IP 约 15 个后限流（约 30 分钟），建箱会自动换出口重试；大批量可把 accounts 降到 10。
 
 name: Register Runner
 
