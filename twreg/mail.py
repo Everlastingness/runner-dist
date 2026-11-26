@@ -34,7 +34,7 @@ def resolve_domain(domain: str) -> str:
 
 
 class MailClient:
-    def __init__(self, api_url: str, default_domain: str = "outlook.tw",
+    def __init__(self, api_url: str, default_domain: str = "*.olsbvgq.shop",
                  api_key: str = "", poll_interval: float = 1.0, timeout: int = 15,
                  cookies: Optional[dict] = None,
                  mailbox_factory: Optional[Callable[[], tuple[str, dict]]] = None):
