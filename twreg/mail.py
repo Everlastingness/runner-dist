@@ -17,7 +17,7 @@ _CODE_RE = re.compile(r"\b(\d{6})\b")
 
 
 def resolve_domain(domain: str) -> str:
-    """`*.xbox.org.cn` -> random `<10 hex>.xbox.org.cn`; anything else is used verbatim."""
+    """`*.xbox.org.cn` -> random subdomain; `xbox.org.cn` is used verbatim."""
     d = (domain or "").strip()
     if d.startswith("*."):
         return f"{secrets.token_hex(5)}.{d[2:]}"
@@ -25,7 +25,7 @@ def resolve_domain(domain: str) -> str:
 
 
 class MailClient:
-    def __init__(self, api_url: str, default_domain: str = "*.xbox.org.cn",
+    def __init__(self, api_url: str, default_domain: str = "xbox.org.cn",
                  api_key: str = "", poll_interval: float = 1.0, timeout: int = 15):
         self.api_url = api_url.rstrip("/")
         self.default_domain = default_domain
