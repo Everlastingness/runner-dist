@@ -354,8 +354,8 @@ class EgressManager:
             n = int(raw)
         except Exception:
             n = 3
-        # Always prefilter at least three exits, even for a 1-worker smoke test.
-        return max(3, min(8, n))
+        # One account always gets a five-exit candidate pool to choose from.
+        return max(5, min(8, n))
 
     def _ur_proxies(self) -> list[str]:
         base = self._ur_port()
@@ -446,7 +446,7 @@ class EgressManager:
                                f"{len(valid)}/{len(proxies)} 个出口可用")
                 return valid
             logger.warning(f"UR 第 {round_index}/{rounds} 轮 0 个可用出口 → "
-                           f"停止旧代理，重新建 3 个测试")
+                           f"停止旧代理，重新建 {self._ur_instances()} 个测试")
             self._stop_ur()
             time.sleep(2)
         logger.warning("UR 预检全部轮次均为 0 个可用出口")
