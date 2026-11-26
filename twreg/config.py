@@ -85,7 +85,7 @@ class Settings:
     rest_sec: int = 600
 
     mail_api_url: str = "https://mail.minecraft.fashion"
-    mail_domain: str = "*.everlastingness.app"
+    mail_domain: str = "*.xbox.org.cn"
     mail_api_key: str = DEFAULT_MAIL_API_KEY
     mail_code_wait: int = 45
     mail_resend_max: int = 3
@@ -151,7 +151,7 @@ class Settings:
             rest_every=max(0, _int(e, "REST_EVERY", 0)),
             rest_sec=max(0, _int(e, "REST_SEC", 600)),
             mail_api_url=_raw(e, "MAIL_API_URL", "https://mail.minecraft.fashion"),
-            mail_domain=_raw(e, "MAIL_DOMAINS", "*.everlastingness.app"),
+            mail_domain=_raw(e, "MAIL_DOMAINS", "*.xbox.org.cn"),
             mail_api_key=_raw(e, "MAIL_API_KEY", DEFAULT_MAIL_API_KEY),
             mail_code_wait=max(5, _int(e, "MAIL_CODE_WAIT", 45)),
             mail_resend_max=max(0, _int(e, "MAIL_RESEND_MAX", 3)),
