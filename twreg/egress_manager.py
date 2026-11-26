@@ -271,7 +271,8 @@ class EgressManager:
                 return cand
         return shutil.which("bash") or "bash"
 
-    def _run_ur(self, *args, timeout: int = 420) -> subprocess.CompletedProcess:
+    def _run_ur(self, *args, timeout: int = 420,
+                env_overrides: Optional[dict] = None) -> subprocess.CompletedProcess:
         script = str(ROOT / "scripts" / "ur_socks.sh").replace("\\", "/")
         env = os.environ.copy()
         env["UR_INSTANCES"] = str(self._ur_instances())
@@ -283,6 +284,8 @@ class EgressManager:
         env["UR_PROBE_RETRIES"] = str(max(1, int(os.getenv("UR_PROBE_RETRIES") or 2)))
         env["UR_BASE_PORT"] = str(self._ur_port())
         env["BIN"] = str(ROOT / "ur-socks.exe").replace("\\", "/")
+        if env_overrides:
+            env.update({k: str(v) for k, v in env_overrides.items()})
         result = subprocess.run(
             [self._bash_exe(), str(script), *args], cwd=str(ROOT), env=env,
             capture_output=True, text=True, errors="replace", timeout=timeout)
@@ -357,13 +360,60 @@ class EgressManager:
         return [f"socks5://127.0.0.1:{base + i}"
                 for i in range(self._ur_instances())]
 
+    def _provision_ur_with_warp(self) -> str:
+        """Create UR instant accounts through WARP, then stop WARP."""
+        if not (self.mode == "warp" and self.warp_proxy):
+            if not self._start_xehn():
+                logger.warning("UR 建号失败：WARP 未启动")
+                return ""
+        warp_proxy = self.warp_proxy or f"http://127.0.0.1:{self.settings.warp_port}"
+        env = os.environ.copy()
+        env.update({"HTTP_PROXY": warp_proxy, "HTTPS_PROXY": warp_proxy,
+                    "ALL_PROXY": warp_proxy})
+        count = self._ur_instances()
+        logger.warning(f"UR 建号: 通过 WARP {warp_proxy} 创建 {count} 个即时账号")
+        try:
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "ur_instant.py"),
+                 "create", "-n", str(count), "--delay", "2",
+                 "--out", "ur_accounts.jsonl"],
+                cwd=str(ROOT), env=env, capture_output=True, text=True,
+                errors="replace", timeout=300)
+            tail = ((result.stdout or "") + "\n" + (result.stderr or "")).strip().splitlines()
+            for line in tail[-8:]:
+                logger.warning(f"[ur-instant] {line}")
+            jwts = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "ur_jwts.py"),
+                 "ur_accounts.jsonl"],
+                cwd=str(ROOT), env=env, capture_output=True, text=True,
+                errors="replace", timeout=60)
+            creds = ",".join(line.strip() for line in (jwts.stdout or "").splitlines()
+                             if line.strip())
+            if not creds:
+                logger.warning("UR 建号失败：没有拿到 JWT（走 WARP）")
+            else:
+                logger.success(f"UR 建号完成: {len(creds.split(','))} 个账号（走 WARP）")
+            return creds
+        finally:
+            self._stop_warp()
+            self.mode = "none"
+            self.warp_proxy = None
+            time.sleep(1)
+
     def _ur_prefilter(self) -> list[dict]:
         """Start N UR exits, then probe exit IP + Twitch + blacklist for each."""
         if not (ROOT / "ur-socks.exe").is_file():
             logger.warning("UR 跳过：缺少 ur-socks.exe")
             return []
+        env_overrides = None
+        if os.getenv("UR_AUTO_ACCOUNTS", "1").lower() not in ("0", "false", "no", "off"):
+            creds = self._provision_ur_with_warp()
+            if not creds:
+                logger.warning("UR 建号失败 → 跳过 UR")
+                return []
+            env_overrides = {"UR_AUTO_ACCOUNTS": "0", "UR_CREDENTIALS": creds}
         try:
-            self._run_ur("start", timeout=360)
+            self._run_ur("start", timeout=360, env_overrides=env_overrides)
         except Exception as exc:
             logger.warning(f"UR 启动失败: {type(exc).__name__}: {exc}")
             return []
