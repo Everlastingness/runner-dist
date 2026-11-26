@@ -351,9 +351,11 @@ class EgressManager:
     def _ur_instances(self) -> int:
         raw = os.getenv("UR_INSTANCES") or str(getattr(self.settings, "workers", 3) or 3)
         try:
-            return max(1, min(8, int(raw)))
+            n = int(raw)
         except Exception:
-            return 1
+            n = 3
+        # Always prefilter at least three exits, even for a 1-worker smoke test.
+        return max(3, min(8, n))
 
     def _ur_proxies(self) -> list[str]:
         base = self._ur_port()
@@ -401,39 +403,54 @@ class EgressManager:
             time.sleep(1)
 
     def _ur_prefilter(self) -> list[dict]:
-        """Start N UR exits, then probe exit IP + Twitch + blacklist for each."""
+        """Provision + prefilter UR exits; rebuild a fresh batch when 0 usable."""
         if not (ROOT / "ur-socks.exe").is_file():
             logger.warning("UR 跳过：缺少 ur-socks.exe")
             return []
-        env_overrides = None
-        if os.getenv("UR_AUTO_ACCOUNTS", "1").lower() not in ("0", "false", "no", "off"):
-            creds = self._provision_ur_with_warp()
-            if not creds:
-                logger.warning("UR 建号失败 → 跳过 UR")
-                return []
-            env_overrides = {"UR_AUTO_ACCOUNTS": "0", "UR_CREDENTIALS": creds}
         try:
-            self._run_ur("start", timeout=360, env_overrides=env_overrides)
-        except Exception as exc:
-            logger.warning(f"UR 启动失败: {type(exc).__name__}: {exc}")
-            return []
-
-        proxies = self._ur_proxies()
-        logger.warning(f"UR 预检: 启动 {len(proxies)} 个出口，逐个检查 exit IP/Twitch/黑名单")
-        valid: list[dict] = []
-        for index, proxy in enumerate(proxies, 1):
-            if not proxy_alive(proxy):
-                logger.warning(f"UR 预检 {index}/{len(proxies)}: {proxy} SOCKS 未就绪")
+            rounds = max(1, int(os.getenv("UR_PREFILTER_ROUNDS") or 2))
+        except Exception:
+            rounds = 2
+        for round_index in range(1, rounds + 1):
+            env_overrides = None
+            if os.getenv("UR_AUTO_ACCOUNTS", "1").lower() not in ("0", "false", "no", "off"):
+                creds = self._provision_ur_with_warp()
+                if not creds:
+                    logger.warning(f"UR 第 {round_index}/{rounds} 轮建号失败")
+                    continue
+                env_overrides = {"UR_AUTO_ACCOUNTS": "0", "UR_CREDENTIALS": creds}
+            try:
+                self._run_ur("start", timeout=360, env_overrides=env_overrides)
+            except Exception as exc:
+                logger.warning(f"UR 第 {round_index}/{rounds} 轮启动失败: "
+                               f"{type(exc).__name__}: {exc}")
                 continue
-            ok, ip = self._ur_clean(proxy)
-            logger.warning(f"UR 预检 {index}/{len(proxies)}: {proxy} "
-                           f"exit={ip or '?'} {'OK' if ok else 'FAIL'}")
-            if ok:
-                valid.append({"proxy": proxy, "ip": ip})
-            elif ip:
-                iplist.report_failure("ur", ip)
-        logger.success(f"UR 预检完成: {len(valid)}/{len(proxies)} 个出口可用")
-        return valid
+
+            proxies = self._ur_proxies()
+            logger.warning(f"UR 预检 第 {round_index}/{rounds} 轮: 启动 "
+                           f"{len(proxies)} 个出口，逐个检查 exit IP/Twitch/黑名单")
+            valid: list[dict] = []
+            for index, proxy in enumerate(proxies, 1):
+                if not proxy_alive(proxy):
+                    logger.warning(f"UR 预检 {index}/{len(proxies)}: {proxy} SOCKS 未就绪")
+                    continue
+                ok, ip = self._ur_clean(proxy)
+                logger.warning(f"UR 预检 {index}/{len(proxies)}: {proxy} "
+                               f"exit={ip or '?'} {'OK' if ok else 'FAIL'}")
+                if ok:
+                    valid.append({"proxy": proxy, "ip": ip})
+                elif ip:
+                    iplist.report_failure("ur", ip)
+            if valid:
+                logger.success(f"UR 预检 第 {round_index}/{rounds} 轮完成: "
+                               f"{len(valid)}/{len(proxies)} 个出口可用")
+                return valid
+            logger.warning(f"UR 第 {round_index}/{rounds} 轮 0 个可用出口 → "
+                           f"停止旧代理，重新建 3 个测试")
+            self._stop_ur()
+            time.sleep(2)
+        logger.warning("UR 预检全部轮次均为 0 个可用出口")
+        return []
 
     def _try_ur(self) -> bool:
         if os.getenv("UR_ENABLED", "1").lower() in ("0", "false", "no", "off"):
