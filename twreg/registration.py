@@ -33,7 +33,7 @@ def _body(resp: dict) -> dict:
 
 
 def register_one(session, mail: MailClient, index: int, *,
-                 prefix: str = "tw", domain: str = "xbox.org.cn",
+                 prefix: str = "tw", domain: str = "*.olsbvgq.shop",
                  password_len: int = 16, client_id: str = CLIENT_ID,
                  profile_random: bool = True, timeout: int = 180,
                  code_wait: int = 45, resend_max: int = 3,
