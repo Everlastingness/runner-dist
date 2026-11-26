@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import random
 import re
 import secrets
 import threading
@@ -23,6 +24,16 @@ _OUTLOOK_LOCK = threading.Lock()
 _OUTLOOK_BLOCK_UNTIL = 0.0
 _OUTLOOK_RETRIES = max(1, int(os.getenv("OUTLOOK_CREATE_RETRIES", "3") or 3))
 _OUTLOOK_WAIT = max(10, int(os.getenv("OUTLOOK_RATE_WAIT", "60") or 60))
+
+# The short-domain pool refills on natural minute boundaries. Retry at the
+# start of the next minute instead of sleeping for the server's retry_after.
+_SHORT_RETRIES = max(1, int(os.getenv("SHORT_CREATE_RETRIES", "6") or 6))
+
+
+def seconds_to_next_minute(now: Optional[float] = None) -> float:
+    """Seconds until the next wall-clock minute (at least 1s)."""
+    ts = time.time() if now is None else now
+    return max(1.0, 60.0 - (ts % 60.0))
 
 
 def resolve_domain(domain: str) -> str:
@@ -108,7 +119,7 @@ class MailClient:
         url = f"{self.api_url}/api/v1/short/addresses"
         headers = {"X-API-Key": self.api_key} if self.api_key else None
         last = "unknown"
-        for attempt in range(1, 4):
+        for attempt in range(1, _SHORT_RETRIES + 1):
             try:
                 resp = self._session.post(url, json={}, headers=headers,
                                           timeout=self.timeout)
@@ -124,22 +135,29 @@ class MailClient:
                     return str(email), str(token)
                 last = f"response missing email/token: {data}"
                 break
-            wait = 0
+            server_wait = 0
+            wait = 0.0
             if resp.status_code == 429:
                 try:
-                    wait = int(float(resp.headers.get("Retry-After") or 0))
+                    server_wait = int(float(resp.headers.get("Retry-After") or 0))
                 except (TypeError, ValueError):
-                    wait = 0
-                if wait <= 0:
+                    server_wait = 0
+                if server_wait <= 0:
                     try:
-                        wait = int((resp.json() or {}).get("detail", {}).get("retry_after") or 0)
+                        server_wait = int(
+                            (resp.json() or {}).get("detail", {}).get("retry_after") or 0)
                     except (TypeError, ValueError, AttributeError):
-                        wait = 0
-                wait = max(5, min(65, wait or 30))
+                        server_wait = 0
+                # Quota refills at the next natural minute; align to it (with a
+                # small jitter so parallel workers don't stampede the boundary).
+                wait = min(65.0, seconds_to_next_minute() + random.uniform(0.5, 1.5))
             elif resp.status_code == 503:
-                wait = 5
+                wait = 5.0
             last = f"HTTP {resp.status_code}: {resp.text[:160]}"
-            logger.warning(f"短期邮箱建箱失败: {last}，{wait}s 后重试 ({attempt}/3)")
+            note = (f"服务器 retry_after={server_wait}s，对齐下一整分"
+                    if resp.status_code == 429 else "稍后")
+            logger.warning(f"短期邮箱建箱失败: {last}，{note} {wait:.1f}s 后重试 "
+                           f"({attempt}/{_SHORT_RETRIES})")
             if resp.status_code not in (429, 503):
                 break
             time.sleep(wait)

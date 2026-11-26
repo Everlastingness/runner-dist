@@ -16,7 +16,7 @@ from twreg.config import DEFAULT_PROXY, Settings, resolve_proxy, split_egress_li
 from twreg.egress import proxy_for_worker
 from twreg.egress_manager import EgressManager
 from twreg.cookies import build_cookies, cookies_for_export, random_password
-from twreg.mail import MailClient, resolve_domain
+from twreg.mail import MailClient, resolve_domain, seconds_to_next_minute
 from twreg.profile import (random_birthday, random_email_prefix,
                            random_password_length, random_username)
 from twreg.registration import birthday, register_one
@@ -163,6 +163,11 @@ class EndpointTest(unittest.TestCase):
 
 
 class MailClientTest(unittest.TestCase):
+    def test_seconds_to_next_minute(self):
+        self.assertEqual(seconds_to_next_minute(0.0), 60.0)
+        self.assertEqual(seconds_to_next_minute(153.0), 27.0)
+        self.assertEqual(seconds_to_next_minute(59.5), 1.0)
+
     @patch.object(requests.Session, "post")
     def test_create_uses_scoped_endpoint_and_key(self, post):
         response = Mock(status_code=200)
@@ -207,6 +212,23 @@ class MailClientTest(unittest.TestCase):
         self.assertTrue(args[0].endswith("/api/v1/short/addresses"))
         self.assertEqual(kwargs["json"], {})
         self.assertEqual(kwargs["headers"]["X-API-Key"], "tms_test")
+
+    @patch("twreg.mail.seconds_to_next_minute", return_value=27.0)
+    @patch("twreg.mail.time.sleep")
+    @patch.object(requests.Session, "post")
+    def test_short_429_aligns_to_next_minute(self, post, sleep, _boundary):
+        limited = Mock(status_code=429, headers={}, text="quota_exhausted")
+        limited.json.return_value = {
+            "detail": {"code": "quota_exhausted", "retry_after": 55}}
+        ok = Mock(status_code=200)
+        ok.json.return_value = {"email": "a@b.c", "token": "t"}
+        post.side_effect = [limited, ok]
+        client = MailClient("https://mail.minecraft.fashion", "*.olsbvgq.shop",
+                            "tms_test", short_api=True)
+        self.assertEqual(client.create_address(), ("a@b.c", "t"))
+        waited = sleep.call_args[0][0]
+        self.assertGreaterEqual(waited, 27.5)
+        self.assertLessEqual(waited, 28.5)
 
     @patch.object(MailClient, "_get")
     def test_short_wait_code_fetches_detail(self, get):
