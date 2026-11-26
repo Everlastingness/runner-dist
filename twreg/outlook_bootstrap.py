@@ -83,18 +83,20 @@ def create_outlook_mailbox(timeout: int = 75,
                     hidden = page.eval_on_selector("#humanBox", "e=>e.hidden")
                 except Exception:
                     address, hidden = "", True
-                if address and "正在" not in address:
+                if address and "@" in address and "…" not in address and "..." not in address:
                     cookies = {c["name"]: c["value"]
                                for c in context.cookies("https://outlook.tw")}
-                    logger.info(f"outlook.tw 邮箱就绪: {address}（cookies {len(cookies)}）")
-                    return address, cookies
+                    if cookies:
+                        logger.info(f"outlook.tw 邮箱就绪: {address}（cookies {len(cookies)}）")
+                        return address, cookies
                 try:
-                    limited = page.eval_on_selector(
-                        "body", "e=>e.innerText.includes('操作太频繁')")
+                    body = page.eval_on_selector("body", "e=>e.innerText") or ""
                 except Exception:
-                    limited = False
-                if limited:
-                    logger.warning("outlook.tw 当前 IP 建箱限流（操作太频繁），跳过 bootstrap")
+                    body = ""
+                low = body.lower()
+                if ("操作太频繁" in body or "too many" in low
+                        or "try again later" in low or "rate limit" in low):
+                    logger.warning("outlook.tw 当前 IP 建箱限流，跳过本次建箱")
                     return "", {}
                 if not hidden and time.time() - last_click > 3:
                     last_click = time.time()

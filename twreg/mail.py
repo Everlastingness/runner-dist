@@ -44,6 +44,7 @@ class MailClient:
         self.poll_interval = poll_interval
         self.timeout = timeout
         self._mailbox_factory = mailbox_factory
+        self._cached_address: Optional[tuple[str, str]] = None
         self._session = requests.Session()
         self._session.verify = False
         if cookies:
@@ -54,6 +55,10 @@ class MailClient:
         host = urlparse(self.api_url).hostname or ""
         for name, value in cookies.items():
             self._session.cookies.set(name, value, domain=host, path="/")
+
+    def reset_address(self) -> None:
+        """Drop the cached outlook mailbox before the next account attempt."""
+        self._cached_address = None
 
     def _post(self, url: str, payload: dict, headers: Optional[dict] = None) -> Optional[dict]:
         try:
@@ -95,12 +100,15 @@ class MailClient:
         username = f"{prefix}{secrets.token_hex(5)}"
         if self._outlook():
             if self._mailbox_factory is not None:
+                if self._cached_address is not None:
+                    return self._cached_address
                 address, cookies = self._mailbox_factory()
                 if not address:
                     raise RuntimeError("创建临时邮箱失败: outlook 浏览器建箱返回空")
                 self._apply_cookies(cookies or {})
                 logger.debug(f"临时邮箱: {address}")
-                return address, address
+                self._cached_address = (address, address)
+                return self._cached_address
             global _OUTLOOK_BLOCK_UNTIL
             last_error = "unknown"
             for attempt in range(1, _OUTLOOK_RETRIES + 1):

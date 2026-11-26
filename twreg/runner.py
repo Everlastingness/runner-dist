@@ -128,7 +128,11 @@ def worker(settings: Settings, wid: int, store: AccountStore,
 
             def _run() -> None:
                 try:
-                    box["value"] = create_outlook_mailbox(proxy=proxy)
+                    value = create_outlook_mailbox(proxy=None)
+                    if not value[0] and proxy:
+                        logger.info(f"[R{wid}] 直连建箱失败，改用出口 {proxy} 建箱")
+                        value = create_outlook_mailbox(proxy=proxy)
+                    box["value"] = value
                 except Exception as exc:
                     box["error"] = f"{type(exc).__name__}: {exc}"
 
@@ -223,6 +227,7 @@ def worker(settings: Settings, wid: int, store: AccountStore,
 
             if session_open_failed:
                 failed += 1
+                mail.reset_address()
                 open_fail += 1
                 alive = proxy_alive(proxy)
                 logger.error(f"[R{wid}] 会话连续 3 次启动失败"
@@ -278,6 +283,7 @@ def worker(settings: Settings, wid: int, store: AccountStore,
                 consecutive_bad = 0
                 browser_rebuilds = 0
                 zero_account_sessions = 0
+                mail.reset_address()
                 logger.info(f"[R{wid}] OK #{success}/{target} {result['username']} {tag} "
                             f"({elapsed:.1f}s, 会话累计={session.accounts})")
                 continue
@@ -316,6 +322,7 @@ def worker(settings: Settings, wid: int, store: AccountStore,
             browser_rebuilds = 0
 
             failed += 1
+            mail.reset_address()
             if failed >= settings.max_fails:
                 logger.error(f"[R{wid}] 失败 {failed} 次达上限 MAX_FAILS={settings.max_fails}，"
                              f"本线程收工（出口可能不可用）")
