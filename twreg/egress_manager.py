@@ -372,8 +372,11 @@ class EgressManager:
         env = os.environ.copy()
         env.update({"HTTP_PROXY": warp_proxy, "HTTPS_PROXY": warp_proxy,
                     "ALL_PROXY": warp_proxy})
-        count = self._ur_instances()
-        logger.warning(f"UR 建号: 通过 WARP {warp_proxy} 创建 {count} 个即时账号")
+        # One UR account is reused by all exit instances; do not burn one
+        # account per proxy.
+        count = max(1, int(os.getenv("UR_ACCOUNT_COUNT") or 1))
+        logger.warning(f"UR 建号: 通过 WARP {warp_proxy} 创建 {count} 个即时账号"
+                       f"（供 {self._ur_instances()} 条出口复用）")
         try:
             result = subprocess.run(
                 [sys.executable, str(ROOT / "scripts" / "ur_instant.py"),
