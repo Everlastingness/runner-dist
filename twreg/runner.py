@@ -453,7 +453,10 @@ class Runner:
             # IP, so both go direct (VPNGate's system tunnel still applies).
             mail_cookies = bootstrap_outlook_cookies(proxy=None)
             if not mail_cookies:
-                logger.warning("outlook.tw 未拿到 Turnstile cookies，建箱可能失败")
+                logger.error("outlook.tw 建箱失败或被限流，本轮无法继续")
+                return {"success": 0, "failed": 0, "sessions": 0,
+                        "elapsed": 0, "file": str(self.store.path),
+                        "timed_out": False, "error": "outlook_bootstrap_failed"}
 
         started_at = time.time()
         remaining = deadline - time.time()

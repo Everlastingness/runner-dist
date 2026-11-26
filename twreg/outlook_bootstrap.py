@@ -88,6 +88,14 @@ def bootstrap_outlook_cookies(timeout: int = 75,
                                for c in context.cookies("https://outlook.tw")}
                     logger.info(f"outlook.tw 邮箱就绪: {address}（cookies {len(cookies)}）")
                     return cookies
+                try:
+                    limited = page.eval_on_selector(
+                        "body", "e=>e.innerText.includes('操作太频繁')")
+                except Exception:
+                    limited = False
+                if limited:
+                    logger.warning("outlook.tw 当前 IP 建箱限流（操作太频繁），跳过 bootstrap")
+                    return {}
                 if not hidden and time.time() - last_click > 3:
                     last_click = time.time()
                     if _click_turnstile(page):

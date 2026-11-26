@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import secrets
+import threading
 import time
 from typing import Optional
 
@@ -15,9 +17,16 @@ disable_warnings()
 
 _CODE_RE = re.compile(r"\b(\d{6})\b")
 
+# outlook.tw throttles mailbox creation per source IP; every worker shares the
+# same protocol-level cooldown so three threads don't extend the block.
+_OUTLOOK_LOCK = threading.Lock()
+_OUTLOOK_BLOCK_UNTIL = 0.0
+_OUTLOOK_RETRIES = max(1, int(os.getenv("OUTLOOK_CREATE_RETRIES", "3") or 3))
+_OUTLOOK_WAIT = max(10, int(os.getenv("OUTLOOK_RATE_WAIT", "60") or 60))
+
 
 def resolve_domain(domain: str) -> str:
-    """`*.olsbvgq.shop` -> random `<10 hex>.olsbvgq.shop`; anything else is used verbatim."""
+    """`*.example.com` -> random `<10 hex>.example.com`; anything else verbatim."""
     d = (domain or "").strip()
     if d.startswith("*."):
         return f"{secrets.token_hex(5)}.{d[2:]}"
@@ -25,7 +34,7 @@ def resolve_domain(domain: str) -> str:
 
 
 class MailClient:
-    def __init__(self, api_url: str, default_domain: str = "*.olsbvgq.shop",
+    def __init__(self, api_url: str, default_domain: str = "outlook.tw",
                  api_key: str = "", poll_interval: float = 1.0, timeout: int = 15,
                  cookies: Optional[dict] = None):
         self.api_url = api_url.rstrip("/")
@@ -80,18 +89,49 @@ class MailClient:
     def create_address(self, prefix: str = "tw", domain: Optional[str] = None) -> tuple[str, str]:
         username = f"{prefix}{secrets.token_hex(5)}"
         if self._outlook():
-            data = self._post(
-                f"{self.api_url}/api/mailbox/random",
-                {"human": ""},
-                headers={"X-Requested-With": "fetch",
-                         "Referer": f"{self.api_url}/"},
-            )
-            mailbox = (data or {}).get("mailbox") or {}
-            address = mailbox.get("address")
-            if not address:
-                raise RuntimeError(f"创建临时邮箱失败: {data}")
-            logger.debug(f"临时邮箱: {address}")
-            return address, str(mailbox.get("id") or address)
+            global _OUTLOOK_BLOCK_UNTIL
+            last_error = "unknown"
+            for attempt in range(1, _OUTLOOK_RETRIES + 1):
+                with _OUTLOOK_LOCK:
+                    wait = _OUTLOOK_BLOCK_UNTIL - time.time()
+                if wait > 0:
+                    logger.info(f"outlook 建箱冷却中，等待 {wait:.0f}s ({attempt}/{_OUTLOOK_RETRIES})")
+                    time.sleep(wait)
+                try:
+                    resp = self._session.post(
+                        f"{self.api_url}/api/mailbox/random",
+                        json={"human": ""},
+                        headers={"X-Requested-With": "fetch",
+                                 "Referer": f"{self.api_url}/"},
+                        timeout=self.timeout,
+                    )
+                except Exception as exc:
+                    last_error = f"{type(exc).__name__}: {exc}"
+                    logger.warning(f"outlook 建箱异常: {last_error}")
+                    time.sleep(min(15, _OUTLOOK_WAIT))
+                    continue
+                if resp.status_code == 200:
+                    mailbox = (resp.json() or {}).get("mailbox") or {}
+                    address = mailbox.get("address")
+                    if address:
+                        logger.debug(f"临时邮箱: {address}")
+                        return address, str(mailbox.get("id") or address)
+                    last_error = "response without mailbox.address"
+                elif resp.status_code == 429:
+                    retry_after = resp.headers.get("Retry-After") or ""
+                    try:
+                        wait = max(_OUTLOOK_WAIT, int(float(retry_after)))
+                    except (TypeError, ValueError):
+                        wait = _OUTLOOK_WAIT
+                    with _OUTLOOK_LOCK:
+                        _OUTLOOK_BLOCK_UNTIL = max(_OUTLOOK_BLOCK_UNTIL, time.time() + wait)
+                    last_error = "HTTP 429 rate limited"
+                    logger.warning(f"outlook 建箱限流 429，{wait}s 后重试 ({attempt}/{_OUTLOOK_RETRIES})")
+                else:
+                    last_error = f"HTTP {resp.status_code}: {resp.text[:160]}"
+                    logger.warning(f"outlook 建箱失败: {last_error}")
+                    break
+            raise RuntimeError(f"创建临时邮箱失败: {last_error}")
         if self._new_api():
             use_domain = self._new_domain(domain)
             data = self._post(
