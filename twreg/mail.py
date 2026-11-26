@@ -1,4 +1,4 @@
-"""Temporary mailbox client (mail.minecraft.fashion compatible API)."""
+"""Temporary mailbox client (mail.niceidc.cn compatible API)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ _CODE_RE = re.compile(r"\b(\d{6})\b")
 
 
 def resolve_domain(domain: str) -> str:
-    """`*.jsip.us` -> random `<10 hex>.jsip.us`; anything else is used verbatim."""
+    """`*.everlastingness.app` -> random `<10 hex>.everlastingness.app`; anything else is used verbatim."""
     d = (domain or "").strip()
     if d.startswith("*."):
         return f"{secrets.token_hex(5)}.{d[2:]}"
@@ -25,7 +25,7 @@ def resolve_domain(domain: str) -> str:
 
 
 class MailClient:
-    def __init__(self, api_url: str, default_domain: str = "*.jsip.us",
+    def __init__(self, api_url: str, default_domain: str = "*.everlastingness.app",
                  api_key: str = "", poll_interval: float = 1.0, timeout: int = 15):
         self.api_url = api_url.rstrip("/")
         self.default_domain = default_domain

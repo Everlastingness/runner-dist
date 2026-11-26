@@ -12,7 +12,7 @@ CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"
 DEFAULT_PROXY = "http://127.0.0.1:7890"
 DEFAULT_API_BASE = "http://47.98.228.129:5000"
 DEFAULT_API_TOKEN = "8a7ad0008e53b02fbfe04c87751234c8"
-DEFAULT_MAIL_API_KEY = ""  # mail.minecraft.fashion 公共域无需 key；私有域用 MAIL_API_KEY 传入
+DEFAULT_MAIL_API_KEY = "tms_hAPEe5a5rlgTsMS_OA-PW4xWcNoA2hP2BOJ_mlIGIg"
 _DISABLED = ("direct", "none", "-", "off")
 
 
@@ -84,8 +84,8 @@ class Settings:
     rest_every: int = 0
     rest_sec: int = 600
 
-    mail_api_url: str = "https://mail.minecraft.fashion"
-    mail_domain: str = "*.jsip.us"
+    mail_api_url: str = "https://mail.niceidc.cn"
+    mail_domain: str = "*.everlastingness.app"
     mail_api_key: str = DEFAULT_MAIL_API_KEY
     mail_code_wait: int = 45
     mail_resend_max: int = 3
@@ -150,8 +150,8 @@ class Settings:
             egress_rotate_after=max(0, _int(e, "EGRESS_ROTATE_AFTER", 0)),
             rest_every=max(0, _int(e, "REST_EVERY", 0)),
             rest_sec=max(0, _int(e, "REST_SEC", 600)),
-            mail_api_url=_raw(e, "MAIL_API_URL", "https://mail.minecraft.fashion"),
-            mail_domain=_raw(e, "MAIL_DOMAINS", "*.jsip.us"),
+            mail_api_url=_raw(e, "MAIL_API_URL", "https://mail.niceidc.cn"),
+            mail_domain=_raw(e, "MAIL_DOMAINS", "*.everlastingness.app"),
             mail_api_key=_raw(e, "MAIL_API_KEY", DEFAULT_MAIL_API_KEY),
             mail_code_wait=max(5, _int(e, "MAIL_CODE_WAIT", 45)),
             mail_resend_max=max(0, _int(e, "MAIL_RESEND_MAX", 3)),

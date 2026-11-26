@@ -35,7 +35,7 @@ def _birthday() -> dict:
 
 
 def register_one_chromium(session, mail: MailClient, index: int, *,
-                          prefix: str = "tw", domain: str = "*.jsip.us",
+                          prefix: str = "tw", domain: str = "*.everlastingness.app",
                           password_len: int = 16, client_id: str = CLIENT_ID,
                           timeout: int = 180, code_wait: int = 45,
                           resend_max: int = 3,
