@@ -1,4 +1,4 @@
-"""Temporary mailbox client (mail.niceidc.cn compatible API)."""
+"""Temporary mailbox client (everlastingness Temp Email API + legacy niceidc)."""
 
 from __future__ import annotations
 
@@ -47,9 +47,10 @@ class MailClient:
             logger.warning(f"Mail POST error: {exc}")
             return None
 
-    def _get(self, url: str, timeout: int = 15) -> Optional[dict]:
+    def _get(self, url: str, timeout: int = 15,
+             headers: Optional[dict] = None) -> Optional[dict]:
         try:
-            resp = self._session.get(url, timeout=timeout)
+            resp = self._session.get(url, timeout=timeout, headers=headers)
             if resp.status_code != 200:
                 logger.warning(f"Mail GET {url} => HTTP {resp.status_code}: {resp.text[:200]}")
                 return None
@@ -58,8 +59,29 @@ class MailClient:
             logger.warning(f"Mail GET error: {exc}")
             return None
 
+    def _new_api(self) -> bool:
+        return "everlastingness" in self.api_url.lower()
+
+    def _new_domain(self, domain: Optional[str]) -> str:
+        raw = (domain or self.default_domain).strip()
+        # The everlastingness endpoint currently accepts only the base domain;
+        # a wildcard is treated as the base domain with a unique local part.
+        return raw[2:] if raw.startswith("*.") else raw
+
     def create_address(self, prefix: str = "tw", domain: Optional[str] = None) -> tuple[str, str]:
         username = f"{prefix}{secrets.token_hex(5)}"
+        if self._new_api():
+            use_domain = self._new_domain(domain)
+            data = self._post(
+                f"{self.api_url}/api/new_address",
+                {"name": username, "domain": use_domain},
+                headers={"X-API-Key": self.api_key} if self.api_key else None,
+            )
+            if not data or not data.get("address") or not data.get("jwt"):
+                raise RuntimeError(f"创建临时邮箱失败: {data}")
+            logger.debug(f"临时邮箱: {data['address']}")
+            return data["address"], data["jwt"]
+
         use_domain = resolve_domain(domain or self.default_domain)
         if self.api_key:
             endpoint = f"{self.api_url}/api/v1/api/temp-addresses"
@@ -67,31 +89,36 @@ class MailClient:
         else:
             endpoint = f"{self.api_url}/api/v1/addresses"
             headers = None
-        data = self._post(
-            endpoint,
-            {"username": username, "domain": use_domain},
-            headers=headers,
-        )
+        data = self._post(endpoint, {"username": username, "domain": use_domain},
+                          headers=headers)
         if not data or "email" not in data or "token" not in data:
             raise RuntimeError(f"创建临时邮箱失败: {data}")
         logger.debug(f"临时邮箱: {data['email']}")
         return data["email"], data["token"]
 
+    def _emails(self, token: str) -> list[dict]:
+        if self._new_api() or token.startswith("eyJ"):
+            data = self._get(f"{self.api_url}/api/mails?limit=50&offset=0",
+                             timeout=10,
+                             headers={"Authorization": f"Bearer {token}"})
+            return list((data or {}).get("results", []))
+        data = self._get(f"{self.api_url}/api/v1/{token}/emails", timeout=10)
+        return list((data or {}).get("emails", []))
+
     def wait_code(self, token: str, timeout: int = 120) -> Optional[str]:
         start = time.time()
         while time.time() - start < timeout:
-            data = self._get(f"{self.api_url}/api/v1/{token}/emails", timeout=10)
-            if data:
-                emails = list(data.get("emails", []))
-                emails.sort(key=lambda m: str(m.get("received_at") or
-                                             m.get("created_at") or ""), reverse=True)
-                for mail in emails:
-                    subject = mail.get("subject", "")
-                    body = mail.get("body", "")
-                    for text in (subject, body):
-                        match = _CODE_RE.search(text or "")
-                        if match:
-                            logger.debug(f"验证码: {match.group(1)} (subject={subject[:60]})")
-                            return match.group(1)
+            emails = self._emails(token)
+            emails.sort(key=lambda m: str(m.get("received_at") or
+                                         m.get("created_at") or ""), reverse=True)
+            for mail in emails:
+                subject = mail.get("subject", "")
+                body = (mail.get("body") or mail.get("text") or
+                        mail.get("content") or mail.get("html") or "")
+                for text in (subject, body):
+                    match = _CODE_RE.search(str(text or ""))
+                    if match:
+                        logger.debug(f"验证码: {match.group(1)} (subject={subject[:60]})")
+                        return match.group(1)
             time.sleep(self.poll_interval)
         return None
