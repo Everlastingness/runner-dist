@@ -42,6 +42,7 @@ DEFAULT_BYPASS_HOSTS = [
     "objects.githubusercontent.com", "pipelines.actions.githubusercontent.com",
     "results-receiver.actions.githubusercontent.com", "actions.githubusercontent.com",
     "raw.githubusercontent.com", "mail.minecraft.fashion", "mail.niceidc.cn",
+    "mail.everlastingness.app",
     "47.98.228.129",
 ]
 
