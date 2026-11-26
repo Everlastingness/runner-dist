@@ -36,7 +36,10 @@ class MailClient:
         self._session = requests.Session()
         self._session.verify = False
         if cookies:
-            self._session.cookies.update(cookies)
+            from urllib.parse import urlparse
+            host = urlparse(self.api_url).hostname or ""
+            for name, value in cookies.items():
+                self._session.cookies.set(name, value, domain=host, path="/")
 
     def _post(self, url: str, payload: dict, headers: Optional[dict] = None) -> Optional[dict]:
         try:
@@ -134,6 +137,11 @@ class MailClient:
         start = time.time()
         while time.time() - start < timeout:
             emails = self._emails(token)
+            if self._outlook():
+                logger.debug(f"outlook 收件箱: {len(emails)} 封")
+                for m in emails[:3]:
+                    logger.debug(f"outlook 邮件: {str(m.get('subject') or '')[:80]} "
+                                 f"code={m.get('code')} preview={str(m.get('preview') or '')[:60]}")
             emails.sort(key=lambda m: str(m.get("received_at") or
                                          m.get("created_at") or ""), reverse=True)
             for mail in emails:
