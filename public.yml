@@ -2,7 +2,7 @@
 #
 # 用法：
 #   1. 复制本文件到你的仓库 .github/workflows/register.yml
-#   2. 工作流会自动检出 xbox-cn/runner-dist，不需要 PAT
+#   2. 工作流会自动检出 Everlastingness/runner-dist，不需要 PAT
 #   3. 无需任何 Secret；黑白名单 token 已内置
 #   4. Actions → Register Runner → Run workflow
 #
@@ -101,7 +101,7 @@ jobs:
       - name: 拉取源仓库（private）
         uses: actions/checkout@v4
         with:
-          repository: xbox-cn/runner-dist
+          repository: Everlastingness/runner-dist
           ref: main
           path: code
 
@@ -152,7 +152,7 @@ jobs:
       - name: 拉取源仓库（private）
         uses: actions/checkout@v4
         with:
-          repository: xbox-cn/runner-dist
+          repository: Everlastingness/runner-dist
           ref: main
           path: code
 
