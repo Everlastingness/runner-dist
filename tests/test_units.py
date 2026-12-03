@@ -176,7 +176,7 @@ class MailClientTest(unittest.TestCase):
             "token": "mail-token",
         }
         post.return_value = response
-        client = MailClient("https://mail.niceidc.cn", "*.minecraft.tw.cn", "tms_test")
+        client = MailClient("https://mail.niceidc.cn", "*.minecraft.tw.cn", "tms_test", short_api=False)
         email, token = client.create_address("tw", "*.minecraft.tw.cn")
         self.assertEqual(token, "mail-token")
         self.assertTrue(email.endswith(".minecraft.tw.cn"))
@@ -190,7 +190,7 @@ class MailClientTest(unittest.TestCase):
         response = Mock(status_code=200)
         response.json.return_value = {"email": "a@b", "token": "t"}
         post.return_value = response
-        client = MailClient("https://mail.niceidc.cn", "*.minecraft.tw.cn", "")
+        client = MailClient("https://mail.niceidc.cn", "*.minecraft.tw.cn", "", short_api=False)
         client.create_address("tw", "*.minecraft.tw.cn")
         self.assertTrue(post.call_args[0][0].endswith("/api/v1/addresses"))
 
@@ -211,7 +211,7 @@ class MailClientTest(unittest.TestCase):
         args, kwargs = post.call_args
         self.assertTrue(args[0].endswith("/api/v1/short/addresses"))
         self.assertEqual(kwargs["json"], {})
-        self.assertEqual(kwargs["headers"]["X-API-Key"], "tms_test")
+        self.assertIsNone(kwargs["headers"])
 
     @patch("twreg.mail.seconds_to_next_minute", return_value=27.0)
     @patch("twreg.mail.time.sleep")
