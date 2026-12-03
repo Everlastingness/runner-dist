@@ -84,8 +84,8 @@ class Settings:
     rest_every: int = 0
     rest_sec: int = 600
 
-    mail_api_url: str = "https://mail.minecraft.fashion"
-    mail_domain: str = "*.olsbvgq.shop"
+    mail_api_url: str = "https://mail.niceidc.cn"
+    mail_domain: str = ""
     mail_api_key: str = DEFAULT_MAIL_API_KEY
     mail_short: bool = True
     mail_code_wait: int = 45
@@ -151,8 +151,8 @@ class Settings:
             egress_rotate_after=max(0, _int(e, "EGRESS_ROTATE_AFTER", 0)),
             rest_every=max(0, _int(e, "REST_EVERY", 0)),
             rest_sec=max(0, _int(e, "REST_SEC", 600)),
-            mail_api_url=_raw(e, "MAIL_API_URL", "https://mail.minecraft.fashion"),
-            mail_domain=_raw(e, "MAIL_DOMAINS", "*.olsbvgq.shop"),
+            mail_api_url=_raw(e, "MAIL_API_URL", "https://mail.niceidc.cn"),
+            mail_domain=_raw(e, "MAIL_DOMAINS", ""),
             mail_api_key=_raw(e, "MAIL_API_KEY", DEFAULT_MAIL_API_KEY),
             mail_short=_bool(e, "MAIL_SHORT", True),
             mail_code_wait=max(5, _int(e, "MAIL_CODE_WAIT", 45)),

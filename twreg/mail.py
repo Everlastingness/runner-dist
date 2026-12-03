@@ -76,7 +76,9 @@ class MailClient:
         self._short_seen.clear()
 
     def _short(self) -> bool:
-        return self._short_api and "mail.minecraft.fashion" in self.api_url.lower()
+        url = self.api_url.lower()
+        return (self._short_api and not self._outlook()
+                and ("mail.minecraft.fashion" in url or "mail.niceidc.cn" in url))
 
     def _post(self, url: str, payload: dict, headers: Optional[dict] = None) -> Optional[dict]:
         try:
@@ -117,7 +119,9 @@ class MailClient:
     def _create_short(self) -> tuple[str, str]:
         """Create a short-domain mailbox (12h TTL, empty JSON body)."""
         url = f"{self.api_url}/api/v1/short/addresses"
-        headers = {"X-API-Key": self.api_key} if self.api_key else None
+        # Short-domain creation is open (no key) on both providers; a foreign
+        # key (e.g. minecraft key against niceidc) would 401.
+        headers = None
         last = "unknown"
         for attempt in range(1, _SHORT_RETRIES + 1):
             try:

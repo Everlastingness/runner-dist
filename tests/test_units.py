@@ -56,7 +56,7 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(s.workers, 5)
         self.assertEqual(s.accounts_per_worker, 15)
         self.assertEqual(s.proxy, DEFAULT_PROXY)
-        self.assertEqual(s.mail_domain, "*.olsbvgq.shop")
+        self.assertEqual(s.mail_domain, "")
         self.assertTrue(s.mail_short)
         self.assertEqual(s.mail_api_key, "tms_hAPEe5a5rlgTsMS_OA-PW4xHwcNoA2hP2BOJ_mlIGIg")
         self.assertEqual(s.mail_code_wait, 45)
