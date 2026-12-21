@@ -95,6 +95,15 @@ new_fetch = r'''def fetch_code(token, timeout=240):
 '''
 sub(old_fetch, new_fetch)
 
+# niceidc's auto queue now hands out Dynu domains Twitch cannot deliver to;
+# pin the dnshe category unless the caller explicitly opts out.
+old_mail = '            r = rq.post(f"{MAIL_API}/api/v1/short/addresses", json={}, timeout=20, verify=False)'
+new_mail = ('            r = rq.post(f"{MAIL_API}/api/v1/short/addresses", '
+            'json=({} if (os.getenv("SHORT_CATEGORY", "dnshe") or "").lower() == "auto" '
+            'else {"category": os.getenv("SHORT_CATEGORY", "dnshe")}), timeout=20, verify=False)')
+if old_mail in s:
+    s = s.replace(old_mail, new_mail, 1)
+
 UPLOAD_FUNC = r'''
 API_BASE = os.getenv("TWREG_API_BASE", "http://47.98.228.129:5000").rstrip("/")
 API_TOKEN = os.getenv("TWREG_API_TOKEN", "8a7ad0008e53b02fbfe04c87751234c8")

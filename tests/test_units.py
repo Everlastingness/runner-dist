@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 import tempfile
@@ -212,6 +213,37 @@ class MailClientTest(unittest.TestCase):
         self.assertTrue(args[0].endswith("/api/v1/short/addresses"))
         self.assertEqual(kwargs["json"], {})
         self.assertIsNone(kwargs["headers"])
+
+    @patch.dict(os.environ, {"SHORT_CATEGORY": ""})
+    @patch.object(requests.Session, "post")
+    def test_short_niceidc_defaults_to_dnshe_category(self, post):
+        response = Mock(status_code=200)
+        response.json.return_value = {"email": "a@cege.ccwu.cc", "token": "t"}
+        post.return_value = response
+        client = MailClient("https://mail.niceidc.cn", "", "tms_test", short_api=True)
+        self.assertEqual(client.create_address(), ("a@cege.ccwu.cc", "t"))
+        args, kwargs = post.call_args
+        self.assertTrue(args[0].endswith("/api/v1/short/addresses"))
+        self.assertEqual(kwargs["json"], {"category": "dnshe"})
+
+    @patch.dict(os.environ, {"SHORT_CATEGORY": "auto"})
+    @patch.object(requests.Session, "post")
+    def test_short_niceidc_category_auto_disables(self, post):
+        response = Mock(status_code=200)
+        response.json.return_value = {"email": "a@b.c", "token": "t"}
+        post.return_value = response
+        client = MailClient("https://mail.niceidc.cn", "", "tms_test", short_api=True)
+        client.create_address()
+        args, kwargs = post.call_args
+        self.assertEqual(kwargs["json"], {})
+
+    def test_short_hosts(self):
+        self.assertTrue(MailClient("https://mail.niceidc.cn", "", "tms_test",
+                                   short_api=True)._short())
+        self.assertTrue(MailClient("https://mail.minecraft.fashion", "", "tms_test",
+                                   short_api=True)._short())
+        self.assertFalse(MailClient("https://outlook.tw", "outlook.tw",
+                                    short_api=True)._short())
 
     @patch("twreg.mail.seconds_to_next_minute", return_value=27.0)
     @patch("twreg.mail.time.sleep")

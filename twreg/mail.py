@@ -123,9 +123,23 @@ class MailClient:
         # key (e.g. minecraft key against niceidc) would 401.
         headers = None
         last = "unknown"
+        cat = (os.getenv("SHORT_CATEGORY") or "").strip()
+        suf = (os.getenv("SHORT_SUFFIX") or "").strip()
+        auto = cat.lower() == "auto"
+        if auto:
+            cat = ""
+        if not auto and not cat and not suf and "mail.niceidc.cn" in self.api_url.lower():
+            # niceidc 的自动队列会分到 Dynu 动态域名，Twitch 验证码投递不到；
+            # dnshe 分类（us.ci/de5.net/ccwu.cc…）可以正常收码。
+            cat = "dnshe"
+        payload = {}
+        if cat:
+            payload["category"] = cat
+        elif suf:
+            payload["suffix"] = suf
         for attempt in range(1, _SHORT_RETRIES + 1):
             try:
-                resp = self._session.post(url, json={}, headers=headers,
+                resp = self._session.post(url, json=payload, headers=headers,
                                           timeout=self.timeout)
             except Exception as exc:
                 last = f"{type(exc).__name__}: {exc}"
